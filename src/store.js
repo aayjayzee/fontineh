@@ -98,7 +98,7 @@
     if (store.ready) return store.ready;
     computeCtx();
     store.ready = bus.getState().catch((e) => {
-      console.warn('[فونت‌یار] دریافت تنظیمات ناموفق:', e && e.message);
+      console.warn('[فونتینه] دریافت تنظیمات ناموفق:', e && e.message);
       return store;
     });
     return store.ready;
@@ -135,3 +135,4 @@
   PFS.store = store;
   PFS.bus = bus;
 })();
+

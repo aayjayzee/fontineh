@@ -1,5 +1,5 @@
 {
-  "extName": { "message": "فونت فارسی و ویرایشگر استایل", "description": "نام افزونه" },
-  "extDescription": { "message": "فونت وزیرمتن روی همه‌ی سایت‌ها + حالت ویرایش برای تنظیم استایل هر المان", "description": "توضیح افزونه" },
-  "cmdToggleEdit": { "message": "ورود/خروج از حالت ویرایش", "description": "نام میان‌بر صفحه‌کلید" }
+  "extName": { "message": "فونتینه", "description": "نام افزونه" },
+  "extDescription": { "message": "اعمال فونت فارسی دلخواه روی سایت‌های انتخابی + حالت ویرایش برای شخصی‌سازی استایل هر المان", "description": "توضیح افزونه" },
+  "cmdToggleEdit": { "message": "روشن/خاموش کردن حالت ویرایش", "description": "نام میان‌بر صفحه‌کلید" }
 }

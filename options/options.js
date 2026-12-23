@@ -288,7 +288,7 @@
   // ---------- خروجی/ورودی ----------
   function buildBackup(rules) {
     return {
-      app: 'persian-font-styler',
+      app: 'fontineh',
       schema: 1,
       exportedAt: new Date().toISOString(),
       settings: { enabled: state.settings.enabled !== false, fontEnabled: state.settings.fontEnabled !== false, lastScope: state.settings.lastScope || 'page' },
@@ -312,7 +312,7 @@
     const data = buildBackup(rules);
     const d = new Date();
     const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    const name = 'persian-font-styler-backup-' + (suffix ? suffix.replace(/[^a-z0-9.-]/gi, '_') + '-' : '') + stamp + '.json';
+    const name = 'fontineh-backup-' + (suffix ? suffix.replace(/[^a-z0-9.-]/gi, '_') + '-' : '') + stamp + '.json';
     download(name, JSON.stringify(data, null, 2));
     U.toast('فایل خروجی ساخته شد: ' + name);
   }
@@ -334,7 +334,7 @@
       return { ok: false, errors, warnings };
     }
     if (!data || typeof data !== 'object' || Array.isArray(data)) { errors.push('ساختار فایل نامعتبر است.'); return { ok: false, errors, warnings }; }
-    if (data.app && data.app !== 'persian-font-styler') warnings.push('این فایل مربوط به برنامه‌ی دیگری است: ' + String(data.app).slice(0, 40));
+    if (data.app && data.app !== 'fontineh') warnings.push('این فایل مربوط به برنامه‌ی دیگری است: ' + String(data.app).slice(0, 40));
     if (data.schema != null && Number(data.schema) > 1) warnings.push('نسخه‌ی فایل جدیدتر از این افزونه است؛ ممکن است بخشی از داده‌ها نادیده گرفته شود.');
     if (!Array.isArray(data.rules)) { errors.push('بخش «rules» باید آرایه باشد.'); return { ok: false, errors, warnings }; }
     if (data.rules.length > 5000) { errors.push('تعداد قانون‌ها بیش از حد مجاز (۵۰۰۰) است.'); return { ok: false, errors, warnings }; }
@@ -552,3 +552,4 @@
   // برای تست‌پذیری
   PFS.options = { validateBackup, exportJson, reload, _state: state };
 })();
+

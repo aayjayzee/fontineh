@@ -1,4 +1,4 @@
-# فونت‌یار (Persian Font Styler)
+# فونتینه (Fontineh)
 
 ساخته شده توسط [aayjayzee](https://github.com/aayjayzee).
 
@@ -25,10 +25,10 @@
 - صفحه‌ی تنظیمات: مدیریت قوانین به تفکیک سایت، ویرایش/غیرفعال/حذف، خروجی/ورود JSON با اعتبارسنجی.
 
 ## نصب (Load unpacked)
-1. پوشه‌ی پروژه را داشته باشید: `persian-font-styler`
+1. پوشه‌ی پروژه را داشته باشید: `fontineh`
 2. در Chrome/Edge به آدرس `chrome://extensions` (یا `edge://extensions`) بروید.
 3. حالت **Developer mode** را روشن کنید.
-4. روی **Load unpacked** کلیک کنید و پوشه‌ی `persian-font-styler` را انتخاب کنید.
+4. روی **Load unpacked** کلیک کنید و پوشه‌ی `fontineh` را انتخاب کنید.
 5. افزونه فعال می‌شود (آیکن «ف» در نوار ابزار).
 
 ## استفاده
@@ -45,7 +45,7 @@
 
 ## ساختار پروژه
 ```
-persian-font-styler/
+fontineh/
   manifest.json
   background.js
   src/ (content scripts + utils)
@@ -79,5 +79,6 @@ persian-font-styler/
 ## کردیت فونت‌ها
 - [Vazirmatn / وزیرمتن](https://github.com/rastikerdar/vazirmatn)
 - [Dastkhat / دستخط](https://github.com/dastyar-io/dastkhat-font)
+
 
 

@@ -45,7 +45,7 @@
       R.applyAll(store.rules, store.ctx);
       flags.rulesActive = true;
     } catch (e) {
-      console.warn('[فونت‌یار] اعمال قوانین ناموفق:', e && e.message);
+      console.warn('[فونتینه] اعمال قوانین ناموفق:', e && e.message);
     }
 
     // فونت
@@ -403,7 +403,7 @@
           R.applyAll(store.rules, store.ctx);
           flags.rulesActive = true;
         } catch (e) {
-          console.warn('[فونت‌یار] اعمال اولیه‌ی قوانین ناموفق:', e && e.message);
+          console.warn('[فونتینه] اعمال اولیه‌ی قوانین ناموفق:', e && e.message);
         }
       }
 
@@ -446,3 +446,4 @@
 
   boot();
 })();
+

@@ -123,7 +123,7 @@
             document.fonts.add(face);
             ok++;
           } catch (e3) {
-            console.warn('[فونت‌یار] ثبت FontFace ناموفق بود.', e3 && e3.message);
+            console.warn('[فونتینه] ثبت FontFace ناموفق بود.', e3 && e3.message);
           }
         }
       }
@@ -379,3 +379,4 @@
     }
   };
 })();
+

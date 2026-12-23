@@ -1,5 +1,5 @@
 {
-  "extName": { "message": "Persian Font & Style Editor", "description": "Extension name" },
-  "extDescription": { "message": "Vazirmatn Persian font on every site + an edit mode to restyle any element", "description": "Extension description" },
+  "extName": { "message": "Fontineh", "description": "Extension name" },
+  "extDescription": { "message": "Apply Persian fonts on selected sites plus an edit mode to restyle any element", "description": "Extension description" },
   "cmdToggleEdit": { "message": "Toggle edit mode", "description": "Keyboard shortcut name" }
 }
