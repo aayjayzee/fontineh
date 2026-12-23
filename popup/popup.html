@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>فونت‌یار</title>
+  <link rel="stylesheet" href="../ui/ui.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <div class="brand">
+      <div class="logo" id="logo"></div>
+      <div class="brand-text">
+        <h1>فونت‌یار</h1>
+        <div class="small muted">فونت فارسی برای سایت‌های دلخواه</div>
+      </div>
+    </div>
+    <button class="iconbtn" id="openOptions" title="تنظیمات"></button>
+  </header>
+
+  <main id="main">
+    <section class="card" id="unsupported" hidden>
+      <div class="row">
+        <span class="ico warn" id="uIco"></span>
+        <div class="grow small">این صفحه از افزونه‌های کروم پشتیبانی نمی‌کند (صفحه‌های <span class="ltr">chrome://</span> و فروشگاه وب). به یک وب‌سایت معمولی برو.</div>
+      </div>
+    </section>
+
+    <section class="card" id="siteCard">
+      <div class="site-row">
+        <div class="site-ico" id="siteIco"></div>
+        <div class="grow">
+          <div class="site-name truncate ltr" id="siteName">—</div>
+          <div class="small muted" id="sitePath">—</div>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="row toggle-row">
+        <div class="grow">
+          <div>فعال در این سایت</div>
+          <div class="small muted" id="domainHint">فونت و استایل‌ها فقط در سایت‌هایی که خودت انتخاب می‌کنی اعمال می‌شود</div>
+        </div>
+        <button class="switch" id="swSiteOn" role="switch" aria-checked="false" aria-label="فعال در این سایت"><span class="knob"></span></button>
+      </div>
+      <div class="row toggle-row">
+        <div class="grow">
+          <div>اعمال فونت</div>
+          <div class="small muted">وقتی این سایت فعال است، فونت انتخاب‌شده اعمال شود (آیکون/کد دست‌نخورده)</div>
+        </div>
+        <button class="switch" id="swFont" role="switch" aria-checked="true" aria-label="اعمال فونت"><span class="knob"></span></button>
+      </div>
+      <div class="row" style="margin-top:8px; gap:8px; align-items:center;">
+        <div class="grow small muted">فونت انتخابی</div>
+        <select id="fontFamily" class="select sm" style="min-width:140px">
+          <option value="vazirmatn">وزیرمتن</option>
+          <option value="dastkhat">دستخط</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="card edit-card">
+      <div class="row">
+        <div class="grow">
+          <div class="strong">حالت ویرایش</div>
+          <div class="small muted">روی هر المان کلیک کن و استایلش را عوض کن</div>
+        </div>
+        <span class="badge" id="editBadge" hidden>فعال</span>
+      </div>
+      <button class="btn primary block" id="btnEdit" style="margin-top:10px"></button>
+      <div class="shortcut small muted" id="shortcutHint"></div>
+    </section>
+
+    <section class="stats">
+      <div class="stat">
+        <div class="stat-num" id="cntPage">۰</div>
+        <div class="small muted">قانون این صفحه</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num" id="cntSite">۰</div>
+        <div class="small muted">قانون این دامنه</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num" id="cntAll">۰</div>
+        <div class="small muted">کل قانون‌ها</div>
+      </div>
+    </section>
+
+    <section class="card rules-card">
+      <div class="row" style="margin-bottom:6px">
+        <div class="sect-t">قانون‌های این صفحه</div>
+        <span class="grow"></span>
+        <button class="btn sm ghost" id="btnRefresh" title="به‌روزرسانی"></button>
+      </div>
+      <div id="rulesList" class="rules-list"></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <button class="btn block" id="openOptions2"></button>
+  </footer>
+
+  <script src="../src/constants.js"></script>
+  <script src="../ui/ui.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

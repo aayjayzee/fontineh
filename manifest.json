@@ -1,0 +1,77 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "short_name": "فونت‌یار",
+  "version": "1.0.0",
+  "description": "__MSG_extDescription__",
+  "default_locale": "fa",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "فونت‌یار",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": ["https://chrome.google.com/webstore/*", "https://chromewebstore.google.com/*"],
+      "js": ["src/shadow-hook.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": ["https://chrome.google.com/webstore/*", "https://chromewebstore.google.com/*"],
+      "js": [
+        "src/constants.js",
+        "src/icons.js",
+        "src/selector.js",
+        "src/font.js",
+        "src/rules.js",
+        "src/dialog.js",
+        "src/editor.js",
+        "src/store.js",
+        "src/main.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["fonts/*.ttf"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "commands": {
+    "toggle-edit-mode": {
+      "suggested_key": { "default": "Alt+Shift+E" },
+      "description": "__MSG_cmdToggleEdit__"
+    }
+  }
+}
