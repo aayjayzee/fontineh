@@ -5,7 +5,7 @@
 افزونه‌ی Chrome/Edge (Manifest V3) برای اعمال فونت «وزیرمتن RD» روی همه‌ی سایت‌ها، با حالت ویرایش بصری برای شخصی‌سازی استایل هر المان و ذخیره‌ی دائمی قوانین.
 
 ## قابلیت‌ها
-- اعمال فونت فارسی **Vazirmatn RD** فقط روی سایت‌هایی که خودت انتخاب می‌کنی (پیش‌فرض: غیرفعال).
+- اعمال فونت فارسی **Vazirmatn RD (وزیرمتن)** یا **Dastkhat (دستخط)** فقط روی سایت‌هایی که خودت انتخاب می‌کنی (پیش‌فرض: غیرفعال).
 - فونت‌های محلی داخل افزونه:
   - `fonts/Vazirmatn-RD-Medium.ttf` برای وزن‌های 100 تا 500
   - `fonts/Vazirmatn-RD-Bold.ttf` برای وزن‌های 600 تا 900
@@ -79,6 +79,7 @@ fontineh/
 ## کردیت فونت‌ها
 - [Vazirmatn / وزیرمتن](https://github.com/rastikerdar/vazirmatn)
 - [Dastkhat / دستخط](https://github.com/dastyar-io/dastkhat-font)
+
 
 
 
