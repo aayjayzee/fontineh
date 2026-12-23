@@ -27,13 +27,13 @@
 ## نصب
 ### Chrome / Edge
 1. فایل zip دسکتاپ را از Release دانلود و استخراج کنید.
-2. به chrome://extensions (یا dge://extensions) بروید.
+2. به chrome://extensions (یاedge://extensions) بروید.
 3. **Developer mode** را روشن کنید.
 4. روی **Load unpacked** کلیک کنید و پوشه افزونه را انتخاب کنید.
 
 ### Firefox
-1. فایل ontineh-v1.0.0-firefox.zip را از Release دانلود کنید.
-2. به bout:debugging#/runtime/this-firefox بروید.
+1. فایل fontineh-v1.0.0-firefox.zip را از Release دانلود کنید.
+2. به about:debugging#/runtime/this-firefox بروید.
 3. روی **Load Temporary Add-on...** کلیک کنید و manifest.json را انتخاب کنید.
 
 ## استفاده
