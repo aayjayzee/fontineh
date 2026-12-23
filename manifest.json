@@ -9,7 +9,14 @@
   "permissions": ["storage"],
   "host_permissions": ["<all_urls>"],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "fontineh@aayjayzee.github.io",
+      "strict_min_version": "121.0"
+    }
   },
   "action": {
     "default_title": "فونتینه",
@@ -75,4 +82,5 @@
     }
   }
 }
+
 
