@@ -2,21 +2,14 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "short_name": "فونتینه",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "__MSG_extDescription__",
   "default_locale": "fa",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],
   "host_permissions": ["<all_urls>"],
   "background": {
-    "service_worker": "background.js",
-    "scripts": ["background.js"]
-  },
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "fontineh@aayjayzee.github.io",
-      "strict_min_version": "121.0"
-    }
+    "service_worker": "background.js"
   },
   "action": {
     "default_title": "فونتینه",

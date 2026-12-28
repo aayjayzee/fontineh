@@ -4,5 +4,6 @@ Thumbs.db
 desktop.ini
 *.log
 
-# Build artifacts
+# Build artifacts / local test deps
+node_modules/
 *.zip

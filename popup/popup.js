@@ -17,9 +17,18 @@
     } catch (e) { return null; }
   })();
 
+  async function getActiveTab() {
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      return (tabs && tabs[0]) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function resolveTargetTab() {
     if (forcedTabId != null) {
-      return new Promise((resolve) => chrome.tabs.get(forcedTabId, (t) => resolve(t || null)));
+      try { return await chrome.tabs.get(forcedTabId); } catch (e) { return null; }
     }
     return getActiveTab();
   }
@@ -37,19 +46,13 @@
     el.setAttribute('aria-checked', on ? 'true' : 'false');
   }
 
-  async function getActiveTab() {
-    return new Promise((resolve) => {
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => resolve(tabs && tabs[0]));
-    });
-  }
-
   async function sendToTab(tabId, msg) {
-    return new Promise((resolve) => {
-      chrome.tabs.sendMessage(tabId, msg, (res) => {
-        if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
-        else resolve(res || { ok: false });
-      });
-    });
+    try {
+      const res = await chrome.tabs.sendMessage(tabId, msg);
+      return res || { ok: false };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || 'خطا' };
+    }
   }
 
   async function refresh() {
@@ -77,7 +80,7 @@
     if (!info.supported) {
       $('btnEdit').innerHTML = ic.edit + ' حالت ویرایش';
       $('editBadge').hidden = true;
-      updateStats(rules, domainsOff, domainsOn, info);
+      updateStats(rules, info);
       return;
     }
 
@@ -87,7 +90,9 @@
     const domainOff = domainsOff.includes(info.origin);
     const siteOn = domainsOn.includes(info.origin) && !domainOff;
     const globalOn = settings.enabled !== false;
-    const fontOn = globalOn && settings.fontEnabled !== false && siteOn;
+    const siteFont = (state.siteFonts && state.siteFonts[info.origin]) || '';
+    const fontMuted = siteFont === C.FONT_OFF;
+    const fontOn = globalOn && settings.fontEnabled !== false && siteOn && !fontMuted;
 
     setSwitch($('swSiteOn'), siteOn);
     setSwitch($('swFont'), fontOn);
@@ -96,8 +101,7 @@
     $('domainHint').textContent = siteOn ? 'این سایت فعال است؛ می‌توانی فونت/استایل را ویرایش کنی.' : 'برای اعمال فونت، این سایت را فعال کن.';
     const ff = $('fontFamily');
     if (ff) {
-      const siteFont = (state.siteFonts && state.siteFonts[info.origin]) || settings.fontFamily || 'vazirmatn';
-      ff.value = siteFont;
+      ff.value = !fontMuted && siteFont ? siteFont : (settings.fontFamily || 'vazirmatn');
     }
 
     // حالت ویرایش
@@ -109,19 +113,20 @@
     $('btnEdit').disabled = !info.supported;
 
     // میان‌بر
-    chrome.commands.getAll((cmds) => {
+    try {
+      const cmds = await chrome.commands.getAll();
       const c = (cmds || []).find((x) => x.name === 'toggle-edit-mode');
       const key = c && c.shortcut ? c.shortcut : '';
       $('shortcutHint').innerHTML = key
         ? 'یا با کلید ' + '<kbd>' + U.esc(key) + '</kbd>' + ' — خروج با <kbd>Esc</kbd>'
         : 'میان‌بر صفحه‌کلید تنظیم نشده — از <span class="ltr">chrome://extensions/shortcuts</span> تنظیم کن';
-    });
+    } catch (e) { /* ignore */ }
 
-    updateStats(rules, domainsOff, domainsOn, info);
+    updateStats(rules, info);
     renderRules(info, rules);
   }
 
-  function updateStats(rules, domainsOff, domainsOn, info) {
+  function updateStats(rules, info) {
     const origin = info.origin || '';
     const path = info.pathname || '/';
     const siteRules = rules.filter((r) => r.origin === origin);
@@ -172,20 +177,29 @@
             '<button class="iconbtn sm danger" data-act="delete" title="حذف">' + ic.trash + '</button>' +
           '</div>'
         );
+        // فعال/غیرفعال کردن فقط همین هدف (نه کل قانون)
         row.querySelector('[data-act="toggle"]').addEventListener('click', async () => {
-          const enable = off;
-          if (r.targets.length <= 1) {
-            await U.mutate('set-rule-enabled', { id: r.id, enabled: enable });
-          } else {
-            // فقط همین هدف: قانون را کپی و هدف را حذف/فعال کن — ساده‌ترین راه: ویرایش قانون از طریق صفحه‌ی تنظیمات
-            await U.mutate('set-rule-enabled', { id: r.id, enabled: enable });
+          try {
+            if (off) {
+              if (r.enabled === false) await U.mutate('set-rule-enabled', { id: r.id, enabled: true });
+              if (t.enabled === false) await U.mutate('set-target-enabled', { id: r.id, selector: t.selector, rootChain: t.rootChain || [], enabled: true });
+              U.toast('فعال شد');
+            } else {
+              await U.mutate('set-target-enabled', { id: r.id, selector: t.selector, rootChain: t.rootChain || [], enabled: false });
+              U.toast('غیرفعال شد');
+            }
+          } catch (e) {
+            U.toast((e && e.message) || 'خطا', true);
           }
           await refresh();
         });
         row.querySelector('[data-act="delete"]').addEventListener('click', async () => {
-          if (r.targets.length <= 1) await U.mutate('delete-rule', { id: r.id });
-          else await U.mutate('delete-target', { origin: r.origin, pagePath: r.pagePath, frame: r.frame || '', selector: t.selector });
-          U.toast('حذف شد');
+          try {
+            await U.mutate('delete-target', { id: r.id, selector: t.selector, rootChain: t.rootChain || [] });
+            U.toast('حذف شد');
+          } catch (e) {
+            U.toast((e && e.message) || 'خطا', true);
+          }
           await refresh();
         });
         list.appendChild(row);
@@ -206,12 +220,17 @@
     $('openOptions').addEventListener('click', openOptions);
     $('openOptions2').addEventListener('click', openOptions);
     $('btnRefresh').addEventListener('click', refresh);
+
     $('fontFamily').addEventListener('change', async (e) => {
       if (!tabInfo || !tabInfo.supported) return;
-      const isOn = (tabInfo.state.domainsOn || []).includes(tabInfo.origin);
-      if (!isOn) await U.mutate('set-domain-enabled', { origin: tabInfo.origin, on: true });
-      await U.mutate('set-site-font', { origin: tabInfo.origin, fontFamily: e.target.value });
-      U.toast('فونت این سایت تغییر کرد');
+      try {
+        const isOn = (tabInfo.state.domainsOn || []).includes(tabInfo.origin);
+        if (!isOn) await U.mutate('set-domain-enabled', { origin: tabInfo.origin, on: true });
+        await U.mutate('set-site-font', { origin: tabInfo.origin, fontFamily: e.target.value });
+        U.toast('فونت این سایت تغییر کرد');
+      } catch (err) {
+        U.toast((err && err.message) || 'خطا', true);
+      }
       await refresh();
     });
 
@@ -219,48 +238,49 @@
     $('swSiteOn').addEventListener('click', async () => {
       if (!tabInfo || !tabInfo.supported) return;
       const isOn = (tabInfo.state.domainsOn || []).includes(tabInfo.origin) && !(tabInfo.state.domainsOff || []).includes(tabInfo.origin);
-      await U.mutate('set-domain-enabled', { origin: tabInfo.origin, on: !isOn });
-      if (!isOn) {
-        // اگر قبلاً در لیست خاموشی دامنه بوده، بردار
-        if ((tabInfo.state.domainsOff || []).includes(tabInfo.origin)) {
-          await U.mutate('set-domain-off', { origin: tabInfo.origin, off: false });
-        }
+      try {
+        await U.mutate('set-domain-enabled', { origin: tabInfo.origin, on: !isOn });
+        U.toast(!isOn ? 'این سایت فعال شد' : 'این سایت غیرفعال شد');
+      } catch (err) {
+        U.toast((err && err.message) || 'خطا', true);
       }
-      U.toast(!isOn ? 'این سایت فعال شد' : 'این سایت غیرفعال شد');
       await refresh();
     });
 
-    // سوییچ فونت وزیرمتن
+    // سوییچ فونت: فقط برای همین سایت (خاموش‌کردن کل فونت در صفحه‌ی تنظیمات است)
     $('swFont').addEventListener('click', async () => {
       if (!tabInfo || !tabInfo.supported) return;
-      const state = tabInfo.state;
-      const globalOn = state.settings.fontEnabled !== false && state.settings.enabled !== false;
-      if (globalOn) {
-        await U.mutate('update-setting', { patch: { fontEnabled: false } });
-      } else {
-        if (state.settings.enabled === false) await U.mutate('update-setting', { patch: { enabled: true } });
-        await U.mutate('update-setting', { patch: { fontEnabled: true } });
+      const origin = tabInfo.origin;
+      const siteFont = (tabInfo.state.siteFonts && tabInfo.state.siteFonts[origin]) || '';
+      const muted = siteFont === C.FONT_OFF;
+      try {
+        await U.mutate('set-site-font', { origin, fontFamily: muted ? '' : C.FONT_OFF });
+        U.toast(muted ? 'فونت این سایت روشن شد' : 'فونت این سایت خاموش شد');
+      } catch (err) {
+        U.toast((err && err.message) || 'خطا', true);
       }
-      U.toast(globalOn ? 'فونت وزیرمتن خاموش شد' : 'فونت وزیرمتن روشن شد');
       await refresh();
     });
 
     // حالت ویرایش
     $('btnEdit').addEventListener('click', async () => {
       if (!tabInfo || !tabInfo.supported || !activeTab) return;
-      const isOn = (tabInfo.state.domainsOn || []).includes(tabInfo.origin);
-      if (!isOn) {
-        await U.mutate('set-domain-enabled', { origin: tabInfo.origin, on: true });
-      }
-      const editing = !!tabInfo.editorActive;
-      const msg = editing ? { type: 'pfs:stop-editor' } : { type: 'pfs:show-editor' };
-      const res = await sendToTab(activeTab.id, msg);
-      if (!res || res.ok === false) {
-        U.toast('در این صفحه نمی‌شود حالت ویرایش را اجرا کرد. صفحه را دوباره بارگذاری کن.', true);
-      } else {
-        // در حالت تب آزمایشی (?tabId=...) پنجره را نبند تا تست بتواند ادامه دهد
-        if (!forcedTabId) window.close();
-        else await refresh();
+      try {
+        const isOn = (tabInfo.state.domainsOn || []).includes(tabInfo.origin);
+        if (!isOn) await U.mutate('set-domain-enabled', { origin: tabInfo.origin, on: true });
+        const editing = !!tabInfo.editorActive;
+        const msg = editing ? { type: 'pfs:stop-editor' } : { type: 'pfs:show-editor' };
+        const res = await sendToTab(activeTab.id, msg);
+        if (!res || res.ok === false) {
+          U.toast('در این صفحه نمی‌شود حالت ویرایش را اجرا کرد. صفحه را دوباره بارگذاری کن.', true);
+        } else if (!forcedTabId) {
+          // در حالت تب آزمایشی (?tabId=...) پنجره را نبند تا تست بتواند ادامه دهد
+          window.close();
+        } else {
+          await refresh();
+        }
+      } catch (err) {
+        U.toast((err && err.message) || 'خطا', true);
       }
     });
   }
@@ -270,6 +290,6 @@
   // در حالت تب معمولی (popup به‌صورت test tab) با تغییرات به‌روز شو
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes[PFS.C.STORAGE.RULES] || changes[PFS.C.STORAGE.SETTINGS] || changes[PFS.C.STORAGE.DOMAINS_OFF] || changes[PFS.C.STORAGE.DOMAINS_ON] || changes[PFS.C.STORAGE.SITE_FONTS]) refresh();
+    if (changes[C.STORAGE.RULES] || changes[C.STORAGE.SETTINGS] || changes[C.STORAGE.DOMAINS_OFF] || changes[C.STORAGE.DOMAINS_ON] || changes[C.STORAGE.SITE_FONTS]) refresh();
   });
 })();

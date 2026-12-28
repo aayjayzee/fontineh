@@ -7,8 +7,10 @@
   const C = PFS.C;
   const $ = (id) => document.getElementById(id);
 
-  let state = { settings: Object.assign({}, C.DEFAULT_SETTINGS), rules: [], domainsOff: [], domainsOn: [] };
+  let state = { settings: Object.assign({}, C.DEFAULT_SETTINGS), rules: [], domainsOff: [], domainsOn: [], siteFonts: {} };
   let ui = { query: '', site: '', editing: null };
+
+  const isFontKey = (k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(C.FONT_CATALOG, k);
 
   const faNum = (n) => {
     try { return Number(n).toLocaleString('fa-IR'); } catch (e) { return String(n); }
@@ -21,7 +23,13 @@
 
   async function reload(flash) {
     const res = await U.send({ type: 'pfs:get-state' });
-    state = { settings: res.settings, rules: res.rules || [], domainsOff: res.domainsOff || [], domainsOn: res.domainsOn || [] };
+    state = {
+      settings: res.settings,
+      rules: res.rules || [],
+      domainsOff: res.domainsOff || [],
+      domainsOn: res.domainsOn || [],
+      siteFonts: res.siteFonts || {}
+    };
     render();
     if (flash) U.toast('ذخیره شد');
   }
@@ -229,7 +237,7 @@
           if (!window.confirm('این آخرین هدف این قانون است و کل قانون حذف می‌شود. ادامه؟')) return;
           await U.mutate('delete-rule', { id: r.id });
         } else {
-          await U.mutate('delete-target', { origin: r.origin, pagePath: r.pagePath, frame: r.frame || '', selector: t.selector });
+          await U.mutate('delete-target', { id: r.id, selector: t.selector, rootChain: t.rootChain || [] });
         }
         ui.editing = null;
         await reload(true);
@@ -291,8 +299,15 @@
       app: 'fontineh',
       schema: 1,
       exportedAt: new Date().toISOString(),
-      settings: { enabled: state.settings.enabled !== false, fontEnabled: state.settings.fontEnabled !== false, lastScope: state.settings.lastScope || 'page' },
+      settings: {
+        enabled: state.settings.enabled !== false,
+        fontEnabled: state.settings.fontEnabled !== false,
+        fontFamily: state.settings.fontFamily || 'vazirmatn',
+        lastScope: state.settings.lastScope || 'page'
+      },
       domainsOff: state.domainsOff.slice(),
+      domainsOn: state.domainsOn.slice(),
+      siteFonts: Object.assign({}, state.siteFonts),
       rules: rules || state.rules
     };
   }
@@ -398,19 +413,43 @@
     if (droppedTargets) warnings.push(droppedTargets + ' هدف نامعتبر (انتخابگر یا استایل خالی) نادیده گرفته شد.');
     if (!validRules.length) errors.push('هیچ قانون معتبری در فایل پیدا نشد.');
 
-    let domainsOff = [];
-    if (data.domainsOff != null) {
-      if (Array.isArray(data.domainsOff)) {
-        domainsOff = Array.from(new Set(data.domainsOff.filter((x) => typeof x === 'string' && /^(https?:|file:)/.test(x))));
-        const bad = data.domainsOff.length - domainsOff.length;
-        if (bad > 0) warnings.push(bad + ' دامنه‌ی نامعتبر نادیده گرفته شد.');
-      } else warnings.push('بخش «domainsOff» نامعتبر است و نادیده گرفته شد.');
+    const cleanOrigins = (value, key) => {
+      if (value == null) return [];
+      if (!Array.isArray(value)) { warnings.push('بخش «' + key + '» نامعتبر است و نادیده گرفته شد.'); return []; }
+      const clean = Array.from(new Set(value.filter((x) => typeof x === 'string' && /^(https?:|file:)/.test(x))));
+      const bad = value.length - clean.length;
+      if (bad > 0) warnings.push(bad + ' دامنه‌ی نامعتبر در «' + key + '» نادیده گرفته شد.');
+      return clean;
+    };
+    const domainsOff = cleanOrigins(data.domainsOff, 'domainsOff');
+    const domainsOn = cleanOrigins(data.domainsOn, 'domainsOn');
+
+    // فونت هر سایت: کلید معتبر کاتالوگ یا '__off__' (فونت خاموش برای آن سایت)
+    const siteFonts = {};
+    if (data.siteFonts != null) {
+      if (typeof data.siteFonts === 'object' && !Array.isArray(data.siteFonts)) {
+        let badFonts = 0;
+        for (const [origin, val] of Object.entries(data.siteFonts)) {
+          if (!/^(https?:|file:)/.test(origin) || !(val === C.FONT_OFF || isFontKey(val))) { badFonts++; continue; }
+          siteFonts[origin] = val;
+        }
+        if (badFonts > 0) warnings.push(badFonts + ' تنظیم فونت سایت نامعتبر نادیده گرفته شد.');
+      } else {
+        warnings.push('بخش «siteFonts» نامعتبر است و نادیده گرفته شد.');
+      }
     }
+
     let settings = null;
     if (data.settings && typeof data.settings === 'object') {
-      settings = { enabled: data.settings.enabled !== false, fontEnabled: data.settings.fontEnabled !== false, lastScope: data.settings.lastScope === 'domain' ? 'domain' : 'page' };
+      settings = {
+        enabled: data.settings.enabled !== false,
+        fontEnabled: data.settings.fontEnabled !== false,
+        fontFamily: isFontKey(data.settings.fontFamily) ? data.settings.fontFamily : undefined,
+        lastScope: data.settings.lastScope === 'domain' ? 'domain' : 'page'
+      };
+      if (settings.fontFamily === undefined) delete settings.fontFamily;
     }
-    return { ok: errors.length === 0, errors, warnings, data: { rules: validRules, domainsOff, settings } };
+    return { ok: errors.length === 0, errors, warnings, data: { rules: validRules, domainsOff, domainsOn, siteFonts, settings } };
   }
 
   function showImportPreview(text, filename) {
@@ -434,7 +473,8 @@
       U.el(
         '<div class="ok strong">فایل معتبر است ✓</div>' +
           '<div class="small" style="margin-top:4px">' + faNum(d.rules.length) + ' قانون با ' + faNum(targets) + ' هدف، از ' + faNum(origins.length) + ' سایت؛ ' +
-          faNum(d.domainsOff.length) + ' دامنه‌ی خاموش' + (d.settings ? '؛ همراه با تنظیمات کلی' : '') + '.</div>' +
+          faNum(d.domainsOn.length) + ' سایت فعال، ' + faNum(d.domainsOff.length) + ' دامنه‌ی خاموش، ' +
+          faNum(Object.keys(d.siteFonts).length) + ' فونت اختصاصی سایت' + (d.settings ? '؛ همراه با تنظیمات کلی' : '') + '.</div>' +
           (res.warnings.length ? '<div class="small" style="color:#e8b24a;margin-top:4px">' + res.warnings.map(U.esc).join(' — ') + '</div>' : '') +
           '<pre>' + U.esc(origins.slice(0, 12).join('\n') + (origins.length > 12 ? '\n… و ' + (origins.length - 12) + ' سایت دیگر' : '')) + '</pre>'
       )
@@ -454,12 +494,22 @@
       await reload();
     });
     row.querySelector('[data-act="replace"]').addEventListener('click', async () => {
-      const ok = window.confirm('همه‌ی قانون‌ها و دامنه‌های خاموش فعلی حذف و با محتوای این فایل جایگزین می‌شوند. مطمئنی؟');
+      const ok = window.confirm('همه‌ی قانون‌ها، سایت‌های فعال/خاموش، فونت‌های اختصاصی و تنظیمات فعلی حذف و با محتوای این فایل جایگزین می‌شوند. مطمئنی؟');
       if (!ok) return;
-      await U.mutate('import-backup', { rules: d.rules, domainsOff: d.domainsOff, settings: d.settings });
-      U.toast('جایگزین شد');
-      box.hidden = true;
-      await reload();
+      try {
+        await U.mutate('import-backup', {
+          rules: d.rules,
+          domainsOff: d.domainsOff,
+          domainsOn: d.domainsOn,
+          siteFonts: d.siteFonts,
+          settings: d.settings
+        });
+        U.toast('جایگزین شد');
+        box.hidden = true;
+        await reload();
+      } catch (e) {
+        U.toast((e && e.message) || 'جایگزینی ناموفق بود', true);
+      }
     });
     row.querySelector('[data-act="cancel"]').addEventListener('click', () => { box.hidden = true; $('fileImport').value = ''; });
     box.appendChild(row);
@@ -543,7 +593,7 @@
   // نگه‌داشتن صفحه هم‌گام با تغییرات (مثلاً از تب دیگر)
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes[C.STORAGE.RULES] || changes[C.STORAGE.SETTINGS] || changes[C.STORAGE.DOMAINS_OFF]) reload();
+    if (changes[C.STORAGE.RULES] || changes[C.STORAGE.SETTINGS] || changes[C.STORAGE.DOMAINS_OFF] || changes[C.STORAGE.DOMAINS_ON] || changes[C.STORAGE.SITE_FONTS]) reload();
   });
 
   wire();

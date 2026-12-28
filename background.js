@@ -2,27 +2,26 @@
    تنها نویسنده‌ی chrome.storage.local، و پخش تغییرات به همه‌ی تب‌ها */
 'use strict';
 
-const ST = {
-  SETTINGS: 'pfs:settings',
-  RULES: 'pfs:rules',
-  DOMAINS_OFF: 'pfs:domainsOff',
-  DOMAINS_ON: 'pfs:domainsOn',
-  SITE_FONTS: 'pfs:siteFonts',
-  SESSION: 'pfs:session'
-};
+// ثابت‌های مشترک از src/constants.js:
+// - Chrome: از طریق importScripts در همین service worker
+// - Firefox: در بسته‌ی ساخته‌شده با tools/build.mjs، src/constants.js پیش از background.js در background.scripts قرار دارد
+if (typeof importScripts === 'function' && !(globalThis.PFS && globalThis.PFS.C)) {
+  importScripts('src/constants.js');
+}
+const C = globalThis.PFS && globalThis.PFS.C;
+if (!C) throw new Error('[فونتینه] src/constants.js بارگذاری نشد');
 
-const DEFAULT_SETTINGS = {
-  enabled: true,
-  fontEnabled: true,
-  fontFamily: 'vazirmatn',
-  schema: 1,
-  panelPosition: null,
-  lastScope: 'page'
-};
+const ST = C.STORAGE;
+const DEFAULT_SETTINGS = C.DEFAULT_SETTINGS;
+const FONT_CATALOG = C.FONT_CATALOG;
+const FONT_OFF = C.FONT_OFF;
 
-const fontCache = new Map(); // file -> base64
+const isFontKey = (k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(FONT_CATALOG, k);
+
+const fontCache = new Map(); // file -> base64 (فقط کش؛ با پایان SW پاک می‌شود و دوباره ساخته می‌شود)
 
 // ---------- صف نوشتن ----------
+// فقط برای سریال‌سازی نوشتن‌های هم‌زمان در طول عمر همین SW است؛ state واقعی در chrome.storage است.
 let queue = Promise.resolve();
 function serialize(fn) {
   const run = queue.then(fn, fn);
@@ -51,6 +50,37 @@ function normalizePath(p) {
   if (!p.startsWith('/')) p = '/' + p;
   if (p.length > 1 && p.endsWith('/')) p = p.slice(0, -1);
   return p || '/';
+}
+
+function sanitizeOrigins(list) {
+  return Array.from(new Set((Array.isArray(list) ? list : []).filter((x) => typeof x === 'string' && /^(https?:|file:)/.test(x))));
+}
+
+function sanitizeSiteFonts(obj) {
+  const clean = {};
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return clean;
+  for (const [origin, val] of Object.entries(obj)) {
+    if (!/^(https?:|file:)/.test(origin)) continue;
+    if (val === FONT_OFF || isFontKey(val)) clean[origin] = val;
+  }
+  return clean;
+}
+
+function sanitizeSettingsPatch(patch) {
+  const clean = {};
+  if (!patch || typeof patch !== 'object') return clean;
+  if (typeof patch.enabled === 'boolean') clean.enabled = patch.enabled;
+  if (typeof patch.fontEnabled === 'boolean') clean.fontEnabled = patch.fontEnabled;
+  if (isFontKey(patch.fontFamily)) clean.fontFamily = patch.fontFamily;
+  if (patch.lastScope === 'page' || patch.lastScope === 'domain') clean.lastScope = patch.lastScope;
+  if (patch.panelPosition === null) {
+    clean.panelPosition = null;
+  } else if (patch.panelPosition && typeof patch.panelPosition === 'object') {
+    const left = Number(patch.panelPosition.left);
+    const top = Number(patch.panelPosition.top);
+    if (isFinite(left) && isFinite(top)) clean.panelPosition = { left: Math.round(left), top: Math.round(top) };
+  }
+  return clean;
 }
 
 function sanitizeProps(props) {
@@ -112,15 +142,13 @@ async function writeRules(rules) {
 }
 
 // ---------- پخش ----------
-async function broadcast(payload, exceptTabId) {
+async function broadcast(payload) {
   const msg = Object.assign({ type: 'pfs:state-changed' }, payload);
   const tabs = await chrome.tabs.query({});
-  await Promise.all(
-    tabs.map(async (tab) => {
-      if (!tab.id) return;
-      try {
-        await chrome.tabs.sendMessage(tab.id, msg);
-      } catch (e) { /* تب بدون content script */ }
+  await Promise.allSettled(
+    tabs.map((tab) => {
+      if (!tab.id) return Promise.resolve();
+      return chrome.tabs.sendMessage(tab.id, msg).catch(() => { /* تب بدون content script */ });
     })
   );
   try {
@@ -137,8 +165,9 @@ const OPS = {
     const { rules } = await readAll();
     const path = normalizePath(pagePath);
     const sc = scope === 'domain' ? 'domain' : 'page';
+    const fr = String(frame || '').slice(0, 80);
     let rule = rules.find(
-      (r) => r.origin === origin && r.scope === sc && normalizePath(r.pagePath) === path && (r.frame || '') === (frame || '')
+      (r) => r.origin === origin && r.scope === sc && normalizePath(r.pagePath) === path && (r.frame || '') === fr
     );
     const targetKey = (x) => x.selector + '\u0001' + (x.rootChain || []).join('>');
     if (!rule) {
@@ -147,7 +176,7 @@ const OPS = {
         origin,
         scope: sc,
         pagePath: path,
-        frame: frame || '',
+        frame: fr,
         title: title || '',
         enabled: true,
         order: Date.now(),
@@ -166,20 +195,45 @@ const OPS = {
     return { ruleId: rule.id, rules };
   },
 
+  // حذف یک هدف:
+  // - با id (قانون مشخص): فقط همان قانون
+  // - بدون id (سازگاری با نسخه‌ی قبل): همه‌ی قانون‌های منطبق با صفحه/دامنه
+  // اگر rootChain آرایه باشد، هدف باید هم‌انتخابگر و هم‌زنجیره‌ی shadow باشد.
   async 'delete-target'(payload) {
-    const { origin, pagePath, frame, selector } = payload;
-    const { rules } = await readAll();
+    const { origin, pagePath, frame, selector, id, rootChain } = payload;
     const path = normalizePath(pagePath);
+    const hasChain = Array.isArray(rootChain);
+    const wantedChain = hasChain ? rootChain.join('\u0001') : '';
+    const { rules } = await readAll();
     const out = [];
     for (const r of rules) {
-      const samePage = r.origin === origin && (r.frame || '') === (frame || '') && (r.scope === 'domain' || normalizePath(r.pagePath) === path);
-      if (samePage) {
-        r.targets = (r.targets || []).filter((t) => t.selector !== selector);
+      const sameRule = id
+        ? r.id === id
+        : r.origin === origin && (r.frame || '') === (frame || '') && (r.scope === 'domain' || normalizePath(r.pagePath) === path);
+      if (sameRule) {
+        r.targets = (r.targets || []).filter(
+          (t) => !(t.selector === selector && (!hasChain || (t.rootChain || []).join('\u0001') === wantedChain))
+        );
         if (r.targets.length) out.push(r);
       } else out.push(r);
     }
     await writeRules(out);
     return { rules: out };
+  },
+
+  async 'set-target-enabled'(payload) {
+    const { rules } = await readAll();
+    const r = rules.find((x) => x.id === payload.id);
+    if (!r) throw new Error('قانون پیدا نشد');
+    const wantedChain = Array.isArray(payload.rootChain) ? payload.rootChain.join('\u0001') : null;
+    const t = (r.targets || []).find(
+      (x) => x.selector === payload.selector && (wantedChain === null || (x.rootChain || []).join('\u0001') === wantedChain)
+    );
+    if (!t) throw new Error('هدف پیدا نشد');
+    t.enabled = !!payload.enabled;
+    r.updatedAt = Date.now();
+    await writeRules(rules);
+    return { rules };
   },
 
   async 'set-rule-enabled'(payload) {
@@ -219,7 +273,7 @@ const OPS = {
 
   async 'update-setting'(payload) {
     const { settings } = await readAll();
-    const patch = payload.patch && typeof payload.patch === 'object' ? payload.patch : {};
+    const patch = sanitizeSettingsPatch(payload.patch);
     const next = Object.assign({}, settings, patch, { schema: 1 });
     await chrome.storage.local.set({ [ST.SETTINGS]: next });
     return { settings: next };
@@ -228,7 +282,7 @@ const OPS = {
   async 'set-domain-off'(payload) {
     const { domainsOff } = await readAll();
     const origin = String(payload.origin || '');
-    if (!origin) throw new Error('دامنه نامعتبر');
+    if (!origin || !/^(https?:|file:)/.test(origin)) throw new Error('دامنه نامعتبر');
     const set = new Set(domainsOff);
     if (payload.off) set.add(origin);
     else set.delete(origin);
@@ -237,23 +291,36 @@ const OPS = {
     return { domainsOff: next };
   },
 
+  // روشن کردن دامنه، آن را از لیست خاموش‌ها هم برمی‌دارد تا state ناسازگار نشود.
   async 'set-domain-enabled'(payload) {
-    const { domainsOn } = await readAll();
+    const { domainsOn, domainsOff } = await readAll();
     const origin = String(payload.origin || '');
-    if (!origin) throw new Error('دامنه نامعتبر');
-    const set = new Set(domainsOn);
-    if (payload.on) set.add(origin);
-    else set.delete(origin);
-    const next = Array.from(set);
-    await chrome.storage.local.set({ [ST.DOMAINS_ON]: next });
-    return { domainsOn: next };
+    if (!origin || !/^(https?:|file:)/.test(origin)) throw new Error('دامنه نامعتبر');
+    const onSet = new Set(domainsOn);
+    const offSet = new Set(domainsOff);
+    if (payload.on) {
+      onSet.add(origin);
+      offSet.delete(origin);
+    } else {
+      onSet.delete(origin);
+    }
+    const nextOn = Array.from(onSet);
+    const nextOff = Array.from(offSet);
+    const write = { [ST.DOMAINS_ON]: nextOn };
+    if (payload.on) write[ST.DOMAINS_OFF] = nextOff;
+    await chrome.storage.local.set(write);
+    return { domainsOn: nextOn, domainsOff: nextOff };
   },
 
+  // fontFamily: کلید فونت معتبر، '__off__' برای خاموش کردن فونت این سایت، یا ''/'__default__' برای حذف override
   async 'set-site-font'(payload) {
     const { siteFonts } = await readAll();
     const origin = String(payload.origin || '');
     const fontFamily = String(payload.fontFamily || '');
-    if (!origin) throw new Error('دامنه نامعتبر');
+    if (!origin || !/^(https?:|file:)/.test(origin)) throw new Error('دامنه نامعتبر');
+    if (fontFamily && fontFamily !== '__default__' && fontFamily !== FONT_OFF && !isFontKey(fontFamily)) {
+      throw new Error('فونت نامعتبر');
+    }
     const next = Object.assign({}, siteFonts);
     if (!fontFamily || fontFamily === '__default__') delete next[origin];
     else next[origin] = fontFamily;
@@ -285,22 +352,44 @@ const OPS = {
 
   async 'import-backup'(payload) {
     const incoming = (Array.isArray(payload.rules) ? payload.rules : []).map(sanitizeRule).filter(Boolean);
-    const domainsOff = Array.from(new Set((Array.isArray(payload.domainsOff) ? payload.domainsOff : []).filter((x) => typeof x === 'string' && x)));
+    const domainsOff = sanitizeOrigins(payload.domainsOff);
+    const domainsOn = sanitizeOrigins(payload.domainsOn);
+    const siteFonts = sanitizeSiteFonts(payload.siteFonts);
     let settings = null;
     if (payload.settings && typeof payload.settings === 'object') {
       const { settings: cur } = await readAll();
-      settings = Object.assign({}, cur, {
+      settings = Object.assign({}, cur, sanitizeSettingsPatch({
         enabled: payload.settings.enabled !== false,
         fontEnabled: payload.settings.fontEnabled !== false,
-        schema: 1
-      });
+        lastScope: payload.settings.lastScope,
+        fontFamily: payload.settings.fontFamily
+      }), { schema: 1 });
     }
-    await chrome.storage.local.set({ [ST.RULES]: incoming, [ST.DOMAINS_OFF]: domainsOff });
-    if (settings) await chrome.storage.local.set({ [ST.SETTINGS]: settings });
-    if (payload.replaceDomains) {
-      await chrome.storage.local.set({ [ST.DOMAINS_OFF]: domainsOff });
-    }
-    return { rules: incoming, domainsOff, settings };
+    const write = {
+      [ST.RULES]: incoming,
+      [ST.DOMAINS_OFF]: domainsOff,
+      [ST.DOMAINS_ON]: domainsOn,
+      [ST.SITE_FONTS]: siteFonts
+    };
+    if (settings) write[ST.SETTINGS] = settings;
+    await chrome.storage.local.set(write);
+    return { rules: incoming, domainsOff, domainsOn, siteFonts, settings };
+  },
+
+  async 'reset-all'() {
+    const settings = Object.assign({}, DEFAULT_SETTINGS);
+    await chrome.storage.local.set({
+      [ST.SETTINGS]: settings,
+      [ST.RULES]: [],
+      [ST.DOMAINS_OFF]: [],
+      [ST.DOMAINS_ON]: [],
+      [ST.SITE_FONTS]: {}
+    });
+    try {
+      const area = chrome.storage.session || chrome.storage.local;
+      await area.set({ [ST.SESSION]: {} });
+    } catch (e) { /* ignore */ }
+    return { settings, rules: [], domainsOff: [], domainsOn: [], siteFonts: {} };
   }
 };
 
@@ -338,8 +427,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'pfs:get-state') {
     (async () => {
-      const data = await readAll();
-      sendResponse(Object.assign({ ok: true }, data));
+      try {
+        const data = await readAll();
+        sendResponse(Object.assign({ ok: true }, data));
+      } catch (e) {
+        sendResponse({ ok: false, error: (e && e.message) || 'خطا در خواندن تنظیمات' });
+      }
     })();
     return true;
   }
@@ -352,36 +445,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // اطلاعات تب (popup)
   if (msg.type === 'pfs:tab-info') {
     (async () => {
-      let tab = null;
-      if (msg.tabId != null) {
-        try { tab = await chrome.tabs.get(msg.tabId); } catch (e) { tab = null; }
-      }
-      if (!tab) tab = sender.tab || (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
-      const data = await readAll();
-      let origin = '';
-      let pathname = '/';
-      let url = '';
-      let hostname = '';
       try {
-        const u = new URL(tab.url);
-        origin = u.origin;
-        pathname = normalizePath(u.pathname);
-        url = u.href;
-        hostname = u.hostname;
-      } catch (e) { /* صفحه‌ی داخلی مرورگر */ }
-      const session = await getSession();
-      const rec = tab && tab.id != null ? session[tab.id] : null;
-      sendResponse({
-        ok: true,
-        tabId: tab && tab.id,
-        url,
-        origin,
-        hostname,
-        pathname,
-        supported: /^https?:|^file:/.test(url || ''),
-        editorActive: !!(rec && rec.editor && rec.href === url),
-        state: data
-      });
+        let tab = null;
+        if (msg.tabId != null) {
+          try { tab = await chrome.tabs.get(msg.tabId); } catch (e) { tab = null; }
+        }
+        if (!tab) tab = sender.tab || (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+        const data = await readAll();
+        let origin = '';
+        let pathname = '/';
+        let url = '';
+        let hostname = '';
+        try {
+          const u = new URL(tab.url);
+          origin = u.origin;
+          pathname = normalizePath(u.pathname);
+          url = u.href;
+          hostname = u.hostname;
+        } catch (e) { /* صفحه‌ی داخلی مرورگر */ }
+        const session = await getSession();
+        const rec = tab && tab.id != null ? session[tab.id] : null;
+        sendResponse({
+          ok: true,
+          tabId: tab && tab.id,
+          url,
+          origin,
+          hostname,
+          pathname,
+          supported: /^https?:|^file:/.test(url || ''),
+          editorActive: !!(rec && rec.editor && rec.href === url),
+          state: data
+        });
+      } catch (e) {
+        sendResponse({ ok: false, error: (e && e.message) || 'خطا در خواندن اطلاعات تب' });
+      }
     })();
     return true;
   }
@@ -420,7 +517,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const result = await fn(msg.payload || {});
         const state = await readAll();
         sendResponse({ ok: true, result, state });
-        broadcast({ source: 'mutation', op }, sender.tab && sender.tab.id).catch(() => {});
+        broadcast({ source: 'mutation', op }).catch(() => {});
       } catch (e) {
         sendResponse({ ok: false, error: (e && e.message) || 'خطای ذخیره‌سازی' });
       }
@@ -463,6 +560,6 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     await chrome.storage.local.set({ [ST.SETTINGS]: Object.assign({}, DEFAULT_SETTINGS) });
   }
   if (details.reason === 'install') {
-    chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#welcome') });
+    await chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#welcome') });
   }
 });

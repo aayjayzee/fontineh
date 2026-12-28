@@ -17,18 +17,30 @@
     lastHref: location.href
   };
 
+  // ---------- انتخاب فونت مؤثر برای این سایت ----------
+  // siteFonts[origin] می‌تواند کلید فونت، خالی (پیش‌فرض سراسری) یا FONT_OFF باشد.
+  function effectiveFontKey() {
+    const origin = store.ctx.origin;
+    const siteFont = store.siteFonts && store.siteFonts[origin];
+    if (siteFont === C.FONT_OFF) return 'vazirmatn';
+    if (siteFont) return siteFont;
+    return (store.settings && store.settings.fontFamily) || 'vazirmatn';
+  }
+
+  function isFontMutedHere() {
+    return !!(store.siteFonts && store.siteFonts[store.ctx.origin] === C.FONT_OFF);
+  }
+
   // ---------- همگام‌سازی کامل با state ----------
   async function syncAll() {
     await store.init();
     store.computeCtx();
     const enabled = store.enabledHere();
-    const fontOn = enabled && store.settings.fontEnabled !== false;
+    const fontOn = enabled && store.settings.fontEnabled !== false && !isFontMutedHere();
 
     // انتخاب فونت (هر سایت می‌تواند فونت جدا داشته باشد)
     try {
-      const origin = store.ctx.origin;
-      const siteFont = store.siteFonts && store.siteFonts[origin];
-      PFS.font.setFamily(siteFont || (store.settings && store.settings.fontFamily) || 'vazirmatn');
+      PFS.font.setFamily(effectiveFontKey());
     } catch (e) { /* ignore */ }
 
     if (!enabled) {
@@ -50,12 +62,15 @@
 
     // فونت
     if (fontOn) {
-      PFS.font.setEnabled(true).then((ok) => {
+      try {
+        const ok = await PFS.font.setEnabled(true);
         flags.fontActive = !!ok || (PFS.font.st && PFS.font.st.wanted);
         scanShadowRoots();
-      });
+      } catch (e) {
+        flags.fontActive = false;
+      }
     } else {
-      PFS.font.setEnabled(false);
+      try { PFS.font.setEnabled(false); } catch (e) { /* ignore */ }
       flags.fontActive = false;
     }
 
@@ -212,14 +227,17 @@
         store.computeCtx();
       }
     };
+    let hasNavApi = false;
     try {
       if (window.navigation && window.navigation.addEventListener) {
+        hasNavApi = true;
         window.navigation.addEventListener('currententrychange', () => setTimeout(check, 0));
       }
     } catch (e) { /* ignore */ }
     window.addEventListener('popstate', check, true);
     window.addEventListener('hashchange', check, true);
-    setInterval(check, 500);
+    // فقط مرورگرهایی که Navigation API ندارند (مثل Firefox) به پولینگ نیاز دارند
+    if (!hasNavApi) setInterval(check, 700);
   }
 
   // ---------- پیام‌ها ----------
@@ -261,9 +279,9 @@
       return;
     }
     if (msg.type === 'pfs:debug-state') {
-      store
-        .getState()
-        .then(() => {
+      (async () => {
+        try {
+          await store.getState();
           const sh = [];
           for (const r of PFS.font.st.shadowRoots) sh.push({ adopted: r.adoptedStyleSheets.length, fontStyle: !!r.__pfsFontStyle });
           sendResponse({
@@ -280,31 +298,28 @@
             hasFontSheet: !!(PFS.font.st.docSheet && document.adoptedStyleSheets.includes(PFS.font.st.docSheet)),
             shadowSheetFailed: PFS.font.st.shadowSheetFailed
           });
-        })
-        .catch((e) => sendResponse({ ok: false, error: String(e && e.message) }));
+        } catch (e) {
+          sendResponse({ ok: false, error: String((e && e.message) || e) });
+        }
+      })();
       return true;
     }
 
-    if (msg.type === 'pfs:toggle-editor') {
-      store.init().then(async () => {
-        if (!store.enabledHere()) {
-          await PFS.bus.mutate('set-domain-enabled', { origin: store.ctx.origin, on: true });
-          await store.getState();
+    if (msg.type === 'pfs:toggle-editor' || msg.type === 'pfs:show-editor') {
+      (async () => {
+        try {
+          await store.init();
+          if (!store.enabledHere()) {
+            await PFS.bus.mutate('set-domain-enabled', { origin: store.ctx.origin, on: true });
+            await store.getState();
+          }
+          if (msg.type === 'pfs:toggle-editor') PFS.editor.toggle();
+          else if (!PFS.editor.isActive()) PFS.editor.start();
+          sendResponse({ ok: true, active: PFS.editor.isActive() });
+        } catch (e) {
+          sendResponse({ ok: false, error: (e && e.message) || 'خطا' });
         }
-        PFS.editor.toggle();
-        sendResponse({ ok: true, active: PFS.editor.isActive() });
-      }).catch((e) => sendResponse({ ok: false, error: (e && e.message) || 'خطا' }));
-      return true;
-    }
-    if (msg.type === 'pfs:show-editor') {
-      store.init().then(async () => {
-        if (!store.enabledHere()) {
-          await PFS.bus.mutate('set-domain-enabled', { origin: store.ctx.origin, on: true });
-          await store.getState();
-        }
-        if (!PFS.editor.isActive()) PFS.editor.start();
-        sendResponse({ ok: true, active: true });
-      }).catch((e) => sendResponse({ ok: false, error: (e && e.message) || 'خطا' }));
+      })();
       return true;
     }
     if (msg.type === 'pfs:stop-editor') {
@@ -313,24 +328,31 @@
       return;
     }
     if (msg.type === 'pfs:start-test') {
-      store
-        .init()
-        .then(() => {
+      (async () => {
+        try {
+          await store.init();
           if (!PFS.editor.isActive()) PFS.editor.start();
           sendResponse({ ok: true, active: PFS.editor.isActive() });
-        })
-        .catch((e) => sendResponse({ ok: false, error: String(e && e.message) }));
+        } catch (e) {
+          sendResponse({ ok: false, error: String((e && e.message) || e) });
+        }
+      })();
       return true;
     }
     if (msg.type === 'pfs:state-changed') {
-      store.getState().then(syncAll).catch(() => {});
+      (async () => {
+        try {
+          await store.getState();
+          await syncAll();
+        } catch (e) { /* ignore */ }
+      })();
       sendResponse({ ok: true });
       return;
     }
     if (msg.type === 'pfs:get-state') {
-      store
-        .getState()
-        .then(() => {
+      (async () => {
+        try {
+          await store.getState();
           sendResponse({
             ok: true,
             settings: store.settings,
@@ -341,19 +363,23 @@
             editorActive: PFS.editor.isActive(),
             fontLoaded: PFS.font.isLoaded()
           });
-        })
-        .catch((e) => sendResponse({ ok: false, error: (e && e.message) || 'خطا' }));
+        } catch (e) {
+          sendResponse({ ok: false, error: (e && e.message) || 'خطا' });
+        }
+      })();
       return true;
     }
     if (msg.type === 'pfs:get-rules-for-page') {
-      store
-        .getState()
-        .then(() => {
+      (async () => {
+        try {
+          await store.getState();
           const ctx = store.ctx;
           const list = (store.rules || []).filter((r) => r.origin === ctx.origin && (r.frame || '') === (ctx.framePrefix || ''));
           sendResponse({ ok: true, rules: list, ctx, domainsOff: store.domainsOff, settings: store.settings });
-        })
-        .catch((e) => sendResponse({ ok: false, error: (e && e.message) || 'خطا' }));
+        } catch (e) {
+          sendResponse({ ok: false, error: (e && e.message) || 'خطا' });
+        }
+      })();
       return true;
     }
   });
@@ -361,12 +387,17 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes[C.STORAGE.RULES] || changes[C.STORAGE.SETTINGS] || changes[C.STORAGE.DOMAINS_OFF] || changes[C.STORAGE.DOMAINS_ON] || changes[C.STORAGE.SITE_FONTS]) {
-      store.getState().then(syncAll).catch(() => {});
+      (async () => {
+        try {
+          await store.getState();
+          await syncAll();
+        } catch (e) { /* ignore */ }
+      })();
     }
   });
 
   // ---------- راه‌اندازی ----------
-  function boot() {
+  async function boot() {
     if (flags.booted) return;
     flags.booted = true;
 
@@ -376,74 +407,88 @@
       PFS.font.attachDocument();
     } catch (e) { /* ignore */ }
 
-    // 2) خواندن state و اعمال فونت + قوانین ذخیره‌شده
-    store.init().then(() => {
-      PFS.__sync = syncAll;
-      const enabled = store.enabledHere();
-      const fontOn = enabled && store.settings.fontEnabled !== false;
+    // 2) اگر تب در حالت ویرایش بود، برگردان (مستقل از خواندن state)
+    restoreEditorSession();
+
+    // 3) خواندن state و اعمال فونت + قوانین ذخیره‌شده
+    await store.init();
+    PFS.__sync = syncAll;
+    const enabled = store.enabledHere();
+    const fontOn = enabled && store.settings.fontEnabled !== false && !isFontMutedHere();
+    try {
+      PFS.font.setFamily(effectiveFontKey());
+    } catch (e) { /* ignore */ }
+
+    if (fontOn) {
       try {
-        const siteFont = store.siteFonts && store.siteFonts[store.ctx.origin];
-        PFS.font.setFamily(siteFont || (store.settings && store.settings.fontFamily) || 'vazirmatn');
-      } catch (e) { /* ignore */ }
-
-      if (fontOn) {
-        PFS.font.setEnabled(true).then((ok) => {
-          flags.fontActive = !!ok || (PFS.font.st && PFS.font.st.wanted);
-          // حتی اگر loadFonts با خطا روبه‌رو شد، CSS چسبانده شده و باید shadowها را اسکن کنیم
-          scanShadowRoots();
-        });
-      } else {
-        PFS.font.setEnabled(false);
+        const ok = await PFS.font.setEnabled(true);
+        flags.fontActive = !!ok || (PFS.font.st && PFS.font.st.wanted);
+      } catch (e) {
+        flags.fontActive = false;
       }
+      // حتی اگر loadFonts با خطا روبه‌رو شد، CSS چسبانده شده و باید shadowها را اسکن کنیم
+      scanShadowRoots();
+    } else {
+      try { PFS.font.setEnabled(false); } catch (e) { /* ignore */ }
+    }
 
-      if (!enabled) {
-        try { R.clearAll(); } catch (e) { /* ignore */ }
-      } else {
+    if (!enabled) {
+      try { R.clearAll(); } catch (e) { /* ignore */ }
+    } else {
+      try {
+        R.applyAll(store.rules, store.ctx);
+        flags.rulesActive = true;
+      } catch (e) {
+        console.warn('[فونتینه] اعمال اولیه‌ی قوانین ناموفق:', e && e.message);
+      }
+    }
+
+    const start = () => {
+      if (flags.started) return;
+      flags.started = true;
+      startObserver();
+      scanShadowRoots();
+      trackSpa();
+      // یک اعمال مجدد روی DOM کامل
+      if (store.enabledHere()) {
         try {
           R.applyAll(store.rules, store.ctx);
           flags.rulesActive = true;
-        } catch (e) {
-          console.warn('[فونتینه] اعمال اولیه‌ی قوانین ناموفق:', e && e.message);
-        }
+        } catch (e) { /* ignore */ }
       }
-
-      const start = () => {
-        if (flags.started) return;
-        flags.started = true;
-        startObserver();
-        scanShadowRoots();
-        trackSpa();
-        // یک اعمال مجدد روی DOM کامل
-        if (enabled) {
-          try {
-            R.applyAll(store.rules, store.ctx);
-            flags.rulesActive = true;
-          } catch (e) { /* ignore */ }
-        }
-      };
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', start, { once: true });
-      } else {
-        start();
-      }
-    });
-
-    // 3) اگر تب در حالت ویرایش بود، برگردان
-    restoreEditorSession();
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', start, { once: true });
+    } else {
+      start();
+    }
   }
 
-  function restoreEditorSession() {
-    chrome.runtime.sendMessage({ type: 'pfs:whoami' }, (res) => {
-      if (chrome.runtime.lastError || !res || res.tabId == null) return;
-      chrome.runtime.sendMessage({ type: 'pfs:session-get-editor', tabId: res.tabId, href: location.href }, (r2) => {
-        if (chrome.runtime.lastError || !r2 || !r2.editor) return;
-        store.init().then(() => {
-          if (store.enabledHere() && !PFS.editor.isActive()) PFS.editor.start();
+  // پیام امن به service worker (بدون پرتاب خطا وقتی receiver نیست)
+  function sendMessageSafe(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (res) => {
+          if (chrome.runtime.lastError) resolve(null);
+          else resolve(res || null);
         });
-      });
+      } catch (e) {
+        resolve(null);
+      }
     });
   }
 
-  boot();
+  async function restoreEditorSession() {
+    try {
+      const me = await sendMessageSafe({ type: 'pfs:whoami' });
+      if (!me || me.tabId == null) return;
+      const r2 = await sendMessageSafe({ type: 'pfs:session-get-editor', tabId: me.tabId, href: location.href });
+      if (!r2 || !r2.editor) return;
+      await store.init();
+      if (store.enabledHere() && !PFS.editor.isActive()) PFS.editor.start();
+    } catch (e) { /* ignore */ }
+  }
+
+  boot().catch((e) => console.warn('[فونتینه] راه‌اندازی ناموفق:', e && e.message));
 })();
 

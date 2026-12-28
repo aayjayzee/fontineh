@@ -96,42 +96,60 @@
   }
 
   // ---------- ثبت FontFace ----------
-  function loadFaces() {
-    if (st.loaded) return Promise.resolve(true);
-    if (st.loading) return st.loading;
-    st.loading = (async () => {
-      let ok = 0;
-      const families = Object.values(C.FONT_CATALOG);
-      for (const fam of families) {
-        for (const f of fam.faces) {
-          let bytes = null;
-          try {
-            bytes = base64ToBytes(await requestFont(f.file));
-          } catch (e1) {
-            try {
-              const r = await fetch(chrome.runtime.getURL(f.file));
-              if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
-            } catch (e2) {
-              bytes = null;
-            }
-          }
-          if (!bytes) continue;
-          try {
-            // هر دو وزن زیر یک خانواده: Medium برای 100–500، Bold برای 600–900 (بدون bold مصنوعی)
-            const face = new FontFace(fam.family, bytes, { weight: f.weight, style: 'normal', display: 'swap' });
-            await face.load();
-            document.fonts.add(face);
-            ok++;
-          } catch (e3) {
-            console.warn('[فونتینه] ثبت FontFace ناموفق بود.', e3 && e3.message);
-          }
+  // فقط فونت‌های لازم بارگذاری می‌شوند: همیشه وزیرمتن (فونت پیش‌فرض + رابط ویرایشگر)
+  // و فونت فعلی سایت (مثلاً دستخط) فقط وقتی انتخاب شده باشد.
+  const loadedFaces = new Set();
+  let loadChain = Promise.resolve();
+
+  function familyReady(key) {
+    const fam = getFamily(key);
+    return fam.faces.some((f) => loadedFaces.has(fam.key + '|' + f.file));
+  }
+
+  function facesNeeded() {
+    const out = [];
+    for (const fam of Object.values(C.FONT_CATALOG)) {
+      if (fam.key !== 'vazirmatn' && fam.key !== st.familyKey) continue;
+      for (const f of fam.faces) {
+        const id = fam.key + '|' + f.file;
+        if (!loadedFaces.has(id)) out.push({ id, fam, f });
+      }
+    }
+    return out;
+  }
+
+  async function doLoadFaces() {
+    for (const { id, fam, f } of facesNeeded()) {
+      let bytes = null;
+      try {
+        bytes = base64ToBytes(await requestFont(f.file));
+      } catch (e1) {
+        try {
+          const r = await fetch(chrome.runtime.getURL(f.file));
+          if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
+        } catch (e2) {
+          bytes = null;
         }
       }
-      st.loaded = ok > 0;
-      st.loading = null;
-      return st.loaded;
-    })();
-    return st.loading;
+      if (!bytes) continue;
+      try {
+        // هر دو وزن زیر یک خانواده: Medium برای 100–500، Bold برای 600–900 (بدون bold مصنوعی)
+        const face = new FontFace(fam.family, bytes, { weight: f.weight, style: 'normal', display: 'swap' });
+        await face.load();
+        document.fonts.add(face);
+        loadedFaces.add(id);
+      } catch (e3) {
+        console.warn('[فونتینه] ثبت FontFace ناموفق بود.', e3 && e3.message);
+      }
+    }
+    st.loaded = loadedFaces.size > 0 && familyReady(st.familyKey);
+    return st.loaded;
+  }
+
+  function loadFaces() {
+    // درخواست‌ها پشت سر هم اجرا می‌شوند تا تغییر فونت وسط بارگذاری، فونت تازه را از دست ندهد
+    loadChain = loadChain.then(doLoadFaces, doLoadFaces);
+    return loadChain;
   }
 
   // ---------- پشتیبانی ----------
@@ -195,6 +213,7 @@
     st.familyKey = next;
     rebuildCss();
     refreshAppliedCss();
+    if (st.wanted) loadFaces().catch(() => {});
   }
 
   // ---------- اعمال روی document ----------

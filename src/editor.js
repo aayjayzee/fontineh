@@ -1252,7 +1252,8 @@ input[type="number"]:focus { border-color: #2f7cf6; }
           pagePath: ctx.pathname,
           scope: null,
           frame: ctx.framePrefix,
-          selector: St.sel.selector
+          selector: St.sel.selector,
+          rootChain: St.sel.rootChain || []
         });
         setStatus('استایلی ذخیره نشده', false);
       } catch (e) {
@@ -1314,7 +1315,8 @@ input[type="number"]:focus { border-color: #2f7cf6; }
         pagePath: ctx.pathname,
         scope: null,
         frame: ctx.framePrefix,
-        selector: St.sel.selector
+        selector: St.sel.selector,
+        rootChain: St.sel.rootChain || []
       });
       St.draft = emptyDraft();
       St.history = [];
@@ -1376,13 +1378,12 @@ input[type="number"]:focus { border-color: #2f7cf6; }
       }
     });
   }
-  function reportSession(on) {
-    fetchTabId().then((tabId) => {
-      if (tabId == null) return;
-      try {
-        chrome.runtime.sendMessage({ type: 'pfs:session-set', tabId, editor: !!on, href: location.href }, () => void chrome.runtime.lastError);
-      } catch (e) { /* ignore */ }
-    });
+  async function reportSession(on) {
+    const tabId = await fetchTabId();
+    if (tabId == null) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'pfs:session-set', tabId, editor: !!on, href: location.href }, () => void chrome.runtime.lastError);
+    } catch (e) { /* ignore */ }
   }
 
   // ---------- فعال/غیرفعال ----------
@@ -1589,7 +1590,7 @@ input[type="number"]:focus { border-color: #2f7cf6; }
       if (!St.active) return;
       // اگر المان انتخاب‌شده از DOM حذف شد
       if (St.el && !St.el.isConnected) deselect();
-      St.ui.host && PFS.font.isLoaded() && PFS.font.loadFaces().catch(() => {});
+      if (St.host) PFS.font.loadFaces().catch(() => {});
       refreshOverlays();
     },
     resetForNavigation() {

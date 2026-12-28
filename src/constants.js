@@ -51,9 +51,13 @@
     }
   };
 
+  // مقدار ویژه در siteFonts[origin]: سایت فعال است ولی فونت روی آن اعمال نشود
+  const FONT_OFF = '__off__';
+
   const C = {
     PREFIX: '__pfs_',
     FONT_CATALOG,
+    FONT_OFF,
     // سازگاری با کد قدیمی
     FONTS: FONT_CATALOG.vazirmatn.faces,
     FAMILY: FONT_CATALOG.vazirmatn.family,
